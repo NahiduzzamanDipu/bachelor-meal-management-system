@@ -32,7 +32,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-950/70">
-      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 lg:flex-nowrap">
         <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight">
           <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
             <UtensilsCrossed className="h-5 w-5" />
@@ -41,14 +41,17 @@ export function Navbar() {
         </Link>
 
         {user ? (
-          <div className="mx-auto flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+          <nav
+            aria-label="Main navigation"
+            className="order-3 flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900 lg:order-none lg:mx-auto lg:w-auto"
+          >
             <NavItem to="/dashboard" label="Dashboard" />
             <NavItem to="/meals" label="Meals" />
             <NavItem to="/costs" label="Shopping" />
             <NavItem to="/routine" label="Routine" />
             <NavItem to="/group" label="Group" />
             <NavItem to="/profile" label="Profile" />
-          </div>
+          </nav>
         ) : (
           <div className="mx-auto hidden md:block" />
         )}
@@ -59,8 +62,8 @@ export function Navbar() {
           </button>
 
           {user ? (
-            <div className="hidden items-center gap-2 sm:flex">
-              <div className="text-right">
+            <div className="flex items-center gap-2">
+              <div className="hidden text-right sm:block">
                 <div className="text-xs text-slate-500 dark:text-slate-400">Signed in</div>
                 <div className="text-sm font-semibold text-slate-900 dark:text-slate-50">{user.name}</div>
               </div>

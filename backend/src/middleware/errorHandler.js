@@ -32,6 +32,20 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
+  if (err instanceof mongoose.Error.CastError) {
+    return res.status(StatusCodes.BAD_REQUEST).json({
+      success: false,
+      message: `Invalid ${err.path || "identifier"}`
+    });
+  }
+
+  if (err?.type === "entity.parse.failed" || (err instanceof SyntaxError && err?.status === 400 && "body" in err)) {
+    return res.status(StatusCodes.BAD_REQUEST).json({
+      success: false,
+      message: "Invalid JSON payload"
+    });
+  }
+
   if (err?.code === 11000) {
     return res.status(StatusCodes.CONFLICT).json({
       success: false,

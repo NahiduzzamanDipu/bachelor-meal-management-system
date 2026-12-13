@@ -5,6 +5,7 @@ import { Group } from "../models/Group.js";
 import { Membership } from "../models/Membership.js";
 import { ApiError } from "../utils/apiError.js";
 import { parseYearMonth, startOfMonthUtc, endOfMonthUtc, startOfDayUtc } from "../utils/dates.js";
+import { parsePagination } from "../utils/pagination.js";
 import { DutyAssignment } from "../models/DutyAssignment.js";
 
 async function requireAdmin(userId, groupId) {
@@ -15,10 +16,10 @@ async function requireAdmin(userId, groupId) {
 
 export const addCostSchema = z.object({
   body: z.object({
-    date: z.string().min(8),
-    amount: z.number().min(0),
-    note: z.string().max(240).optional(),
-    paidBy: z.string().min(10).optional()
+    date: z.string().trim().min(8),
+    amount: z.number().finite().min(0),
+    note: z.string().trim().max(240).optional(),
+    paidBy: z.string().trim().min(10).optional()
   })
 });
 
@@ -50,16 +51,17 @@ export async function addCost(req, res) {
   let paidBy = req.user._id;
   if (req.body.paidBy) {
     if (!isManager) throw new ApiError("Only Meal Manager can set payer for a new cost entry", StatusCodes.FORBIDDEN);
-    const member = await Membership.findOne({ groupId, userId: req.body.paidBy });
+    const targetPayerId = req.body.paidBy.trim();
+    const member = await Membership.findOne({ groupId, userId: targetPayerId });
     if (!member) throw new ApiError("Payer must be a member of your group", StatusCodes.NOT_FOUND);
-    paidBy = req.body.paidBy;
+    paidBy = targetPayerId;
   }
 
   const cost = await Cost.create({
     groupId,
     date,
     amount: req.body.amount,
-    note: req.body.note ?? "",
+    note: (req.body.note ?? "").trim(),
     paidBy
   });
 
@@ -77,9 +79,7 @@ export async function listCosts(req, res) {
   const from = startOfMonthUtc(year, monthIndex0);
   const to = endOfMonthUtc(year, monthIndex0);
 
-  const page = Math.max(1, Number(req.query.page ?? 1));
-  const limit = Math.min(50, Math.max(5, Number(req.query.limit ?? 10)));
-  const skip = (page - 1) * limit;
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 10, minLimit: 5, maxLimit: 50 });
 
   const filter = { groupId, date: { $gte: from, $lte: to } };
   const [total, items] = await Promise.all([
@@ -89,19 +89,23 @@ export async function listCosts(req, res) {
 
   return res.json({
     success: true,
-    data: { items, page, limit, total, totalPages: Math.ceil(total / limit) }
+    data: { items, page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
   });
 }
 
 export const deleteCostSchema = z.object({
   params: z.object({
-    costId: z.string().min(10)
+    costId: z.string().trim().min(10)
   })
 });
 
 export async function deleteCost(req, res) {
+  if (!req.user.groupId) throw new ApiError("Not in a group", StatusCodes.CONFLICT);
   const cost = await Cost.findById(req.params.costId);
   if (!cost) throw new ApiError("Cost not found", StatusCodes.NOT_FOUND);
+  if (String(cost.groupId) !== String(req.user.groupId)) {
+    throw new ApiError("Wrong group", StatusCodes.FORBIDDEN);
+  }
   if (String(cost.paidBy) !== String(req.user._id)) {
     throw new ApiError("You can only delete your own cost entries", StatusCodes.FORBIDDEN);
   }
@@ -110,8 +114,8 @@ export async function deleteCost(req, res) {
 }
 
 export const setPayerSchema = z.object({
-  params: z.object({ costId: z.string().min(10) }),
-  body: z.object({ paidBy: z.string().min(10) })
+  params: z.object({ costId: z.string().trim().min(10) }),
+  body: z.object({ paidBy: z.string().trim().min(10) })
 });
 
 export async function setPayer(req, res) {
@@ -123,7 +127,11 @@ export async function setPayer(req, res) {
   if (!cost) throw new ApiError("Cost not found", StatusCodes.NOT_FOUND);
   if (String(cost.groupId) !== String(groupId)) throw new ApiError("Wrong group", StatusCodes.FORBIDDEN);
 
-  cost.paidBy = req.body.paidBy;
+  const targetPayerId = req.body.paidBy.trim();
+  const member = await Membership.findOne({ groupId, userId: targetPayerId });
+  if (!member) throw new ApiError("Payer must be a member of your group", StatusCodes.NOT_FOUND);
+
+  cost.paidBy = targetPayerId;
   await cost.save();
   return res.json({ success: true, data: cost });
 }

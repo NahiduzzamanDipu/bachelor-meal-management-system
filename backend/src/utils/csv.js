@@ -1,7 +1,12 @@
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 export function toCsv({ headers, rows }) {
   const escape = (v) => {
-    const s = String(v ?? "");
-    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    let s = String(v ?? "");
+    if (typeof v === "string" && FORMULA_PREFIX.test(s)) {
+      s = `'${s}`;
+    }
+    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };
 

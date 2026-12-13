@@ -93,12 +93,17 @@ export function GroupPage() {
   }, []);
 
   const refreshMembers = useCallback(async () => {
-    if (!me?.groupId) return;
+    if (!me?.groupId) {
+      setMembers([]);
+      setTotalPages(1);
+      setMembersLoading(false);
+      return;
+    }
     setMembersLoading(true);
     try {
       const res = await api.get("/groups/members", { params: { q, page, limit } });
       setMembers(res.data.data.items);
-      setTotalPages(res.data.data.totalPages ?? 1);
+      setTotalPages(Math.max(1, res.data.data.totalPages ?? 1));
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to load members"));
     } finally {
@@ -107,7 +112,10 @@ export function GroupPage() {
   }, [limit, me?.groupId, page, q]);
 
   const refreshDuty = useCallback(async () => {
-    if (!me?.groupId) return;
+    if (!me?.groupId) {
+      setDuty(null);
+      return;
+    }
     try {
       const res = await api.get("/groups/duty");
       setDuty(res.data.data);
@@ -118,6 +126,7 @@ export function GroupPage() {
 
   function fmt(d: string | Date) {
     const dt = typeof d === "string" ? new Date(d) : d;
+    if (Number.isNaN(dt.getTime())) return "—";
     const dd = String(dt.getUTCDate()).padStart(2, "0");
     const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
     const yyyy = dt.getUTCFullYear();
@@ -291,7 +300,7 @@ export function GroupPage() {
             {invites.map((inv) => (
               <div key={inv._id} className="flex flex-col gap-2 rounded-xl border border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <div className="font-semibold">{inv.groupId.name}</div>
+                  <div className="font-semibold">{inv.groupId?.name ?? "Group"}</div>
                   <div className="text-sm text-slate-600 dark:text-slate-300">Invited phone: {inv.phone}</div>
                 </div>
                 <button type="button" className="btn-primary" onClick={() => onAccept(inv._id)}>
@@ -344,7 +353,7 @@ export function GroupPage() {
                   <div className="space-y-1 text-sm text-slate-700 dark:text-slate-200">
                     {duty.routine.slice(0, 6).map((r) => (
                       <div key={r._id} className="flex items-baseline justify-between gap-3">
-                        <div className="font-semibold">{r.user.name}</div>
+                        <div className="font-semibold">{r.user?.name ?? "Unknown member"}</div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
                           {fmt(r.startDate)} to {r.endDate ? fmt(r.endDate) : "Present"}
                         </div>
@@ -419,8 +428,19 @@ export function GroupPage() {
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
                 <div className="sm:w-64">
-                  <label className="label">Search</label>
-                  <input className="input mt-1" value={q} onChange={(e) => setQ(e.target.value)} placeholder="name / email / phone" />
+                  <label className="label" htmlFor="memberSearch">
+                    Search
+                  </label>
+                  <input
+                    id="memberSearch"
+                    className="input mt-1"
+                    value={q}
+                    onChange={(e) => {
+                      setQ(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="name / email / phone"
+                  />
                 </div>
                 <div className="flex items-center gap-2">
                   <button type="button" className="btn-ghost" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>

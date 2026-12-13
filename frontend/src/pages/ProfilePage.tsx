@@ -16,6 +16,11 @@ export function ProfilePage() {
   const [phone, setPhone] = useState(() => authUser?.phone ?? "");
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setName(authUser?.name ?? "");
+    setPhone(authUser?.phone ?? "");
+  }, [authUser?.name, authUser?.phone]);
+
   const period = useMemo(() => currentUtcYearMonth(), []);
   const [statsLoading, setStatsLoading] = useState(true);
   const [stats, setStats] = useState<{ totalMeals: number; totalCost: number; balance: number; mealRate: number } | null>(
@@ -30,7 +35,7 @@ export function ProfilePage() {
         const res = await api.get("/users/me/stats", { params: { year: period.year, month: period.month } });
         if (!cancelled) setStats(res.data.data);
       } catch (err) {
-        toast.error(getApiErrorMessage(err, "Failed to load stats"));
+        if (!cancelled) toast.error(getApiErrorMessage(err, "Failed to load stats"));
       } finally {
         if (!cancelled) setStatsLoading(false);
       }
@@ -45,7 +50,7 @@ export function ProfilePage() {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await api.patch("/users/me", { name, phone });
+      const res = await api.patch("/users/me", { name: name.trim(), phone: phone.trim() });
       dispatch(setUser(res.data.data));
       toast.success("Profile updated");
     } catch (err) {

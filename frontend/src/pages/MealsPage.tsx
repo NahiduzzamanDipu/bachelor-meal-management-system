@@ -52,6 +52,11 @@ export function MealsPage() {
   >([]);
 
   const refreshDaily = useCallback(async () => {
+    if (!me?.groupId) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await api.get("/meals/daily", { params: { date } });
@@ -61,9 +66,14 @@ export function MealsPage() {
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [date, me?.groupId]);
 
   const refreshMonthly = useCallback(async () => {
+    if (!me?.groupId) {
+      setMonthly([]);
+      setMonthlyLoading(false);
+      return;
+    }
     setMonthlyLoading(true);
     try {
       const res = await api.get("/meals/monthly", { params: { year: period.year, month: period.month } });
@@ -73,7 +83,7 @@ export function MealsPage() {
     } finally {
       setMonthlyLoading(false);
     }
-  }, [period.month, period.year]);
+  }, [me?.groupId, period.month, period.year]);
 
   useEffect(() => {
     refreshDaily();
@@ -86,7 +96,12 @@ export function MealsPage() {
   useEffect(() => {
     let cancelled = false;
     async function loadCtx() {
-      if (!me?.groupId) return;
+      if (!me?.groupId) {
+        setMembers([]);
+        setGroup(null);
+        setMembersLoading(false);
+        return;
+      }
       setMembersLoading(true);
       try {
         const [membersRes, groupRes] = await Promise.all([
@@ -409,8 +424,8 @@ export function MealsPage() {
                     return (
                       <tr key={r._id} className="border-b border-slate-100 dark:border-slate-900">
                         <td className="py-3 pr-4">
-                          <div className="font-semibold text-slate-900 dark:text-slate-50">{r.userId.name}</div>
-                          <div className="text-xs text-slate-500">{r.userId.phone}</div>
+                          <div className="font-semibold text-slate-900 dark:text-slate-50">{r.userId?.name ?? "Unknown member"}</div>
+                          <div className="text-xs text-slate-500">{r.userId?.phone ?? ""}</div>
                         </td>
                         <td className="py-3 pr-4">{r.breakfast}</td>
                         <td className="py-3 pr-4">{r.lunch}</td>
@@ -454,8 +469,8 @@ export function MealsPage() {
               {monthly.map((m) => (
                 <tr key={m._id} className="border-b border-slate-100 dark:border-slate-900">
                   <td className="py-3 pr-4">
-                    <div className="font-semibold text-slate-900 dark:text-slate-50">{m.user.name}</div>
-                    <div className="text-xs text-slate-500">{m.user.phone}</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-50">{m.user?.name ?? "Unknown member"}</div>
+                    <div className="text-xs text-slate-500">{m.user?.phone ?? ""}</div>
                   </td>
                   <td className="py-3 pr-4 font-semibold">{m.totalMeals}</td>
                 </tr>

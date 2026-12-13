@@ -48,21 +48,34 @@ export function CostsPage() {
   const isManager = group?.mealManagerId && String(group.mealManagerId) === String(me?.id);
 
   const refreshCosts = useCallback(async () => {
+    if (!me?.groupId) {
+      setRows([]);
+      setTotalPages(1);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await api.get("/costs", {
         params: { year: period.year, month: period.month, page, limit }
       });
       setRows(res.data.data.items);
-      setTotalPages(res.data.data.totalPages ?? 1);
+      setTotalPages(Math.max(1, res.data.data.totalPages ?? 1));
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to load costs"));
     } finally {
       setLoading(false);
     }
-  }, [limit, page, period.month, period.year]);
+  }, [limit, me?.groupId, page, period.month, period.year]);
 
   const refreshMembers = useCallback(async () => {
+    if (!me?.groupId) {
+      setMembers([]);
+      setGroup(null);
+      setMyRole(null);
+      setMembersLoading(false);
+      return;
+    }
     setMembersLoading(true);
     try {
       const [res, groupRes] = await Promise.all([
@@ -79,7 +92,7 @@ export function CostsPage() {
     } finally {
       setMembersLoading(false);
     }
-  }, [me?.id]);
+  }, [me?.groupId, me?.id]);
 
   useEffect(() => {
     refreshCosts();
@@ -243,7 +256,7 @@ export function CostsPage() {
                   </tr>
                 ) : (
                   rows.map((c) => {
-                    const isMine = String(c.paidBy._id) === String(me?.id);
+                    const isMine = String(c.paidBy?._id ?? "") === String(me?.id);
                     return (
                       <tr key={c._id} className="border-b border-slate-100 dark:border-slate-900">
                         <td className="py-3 pr-4">{utcDateInputValue(new Date(c.date))}</td>
@@ -252,7 +265,7 @@ export function CostsPage() {
                           {admin ? (
                             <select
                               className="input py-1"
-                              value={String(c.paidBy._id)}
+                              value={String(c.paidBy?._id ?? "")}
                               onChange={(e) => onChangePayer(c._id, e.target.value)}
                               disabled={membersLoading}
                             >
@@ -264,8 +277,8 @@ export function CostsPage() {
                             </select>
                           ) : (
                             <div>
-                              <div className="font-semibold">{c.paidBy.name}</div>
-                              <div className="text-xs text-slate-500">{c.paidBy.phone}</div>
+                              <div className="font-semibold">{c.paidBy?.name ?? "Unknown"}</div>
+                              <div className="text-xs text-slate-500">{c.paidBy?.phone ?? ""}</div>
                             </div>
                           )}
                         </td>

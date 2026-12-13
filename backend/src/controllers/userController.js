@@ -6,22 +6,23 @@ import { Cost } from "../models/Cost.js";
 import { ApiError } from "../utils/apiError.js";
 import { parseYearMonth, startOfMonthUtc, endOfMonthUtc } from "../utils/dates.js";
 import { round2 } from "../utils/calc.js";
+import { serializeUser } from "../utils/serializeUser.js";
 
 export async function me(req, res) {
-  return res.json({ success: true, data: req.user });
+  return res.json({ success: true, data: serializeUser(req.user) });
 }
 
 export const updateMeSchema = z.object({
   body: z.object({
-    name: z.string().min(2).max(80).optional(),
-    phone: z.string().min(6).max(30).optional()
+    name: z.string().trim().min(2).max(80).optional(),
+    phone: z.string().trim().min(6).max(30).optional()
   })
 });
 
 export async function updateMe(req, res) {
   const updates = {};
-  if (req.body.name) updates.name = req.body.name;
-  if (req.body.phone) updates.phone = req.body.phone;
+  if (req.body.name !== undefined) updates.name = req.body.name.trim();
+  if (req.body.phone !== undefined) updates.phone = req.body.phone.trim();
 
   const user = await User.findByIdAndUpdate(req.user._id, updates, {
     new: true,
@@ -29,7 +30,7 @@ export async function updateMe(req, res) {
   }).select("-passwordHash");
 
   if (!user) throw new ApiError("User not found", StatusCodes.NOT_FOUND);
-  return res.json({ success: true, data: user });
+  return res.json({ success: true, data: serializeUser(user) });
 }
 
 export async function myStats(req, res) {
