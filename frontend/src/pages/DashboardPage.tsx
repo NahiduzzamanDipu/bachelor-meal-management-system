@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import {
   Bar,
@@ -53,37 +53,39 @@ export function DashboardPage() {
 
   const [dutyName, setDutyName] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const isValidPeriod =
+    Number.isInteger(year) && year >= 1970 && year <= 2100 && Number.isInteger(month) && month >= 1 && month <= 12;
 
-    async function load() {
-      if (!me?.groupId) {
-        setData(null);
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      try {
-        const [dashRes, dutyRes] = await Promise.all([
-          api.get("/dashboard", { params: { year, month } }),
-          api.get("/costs/duty/reminder")
-        ]);
-        if (cancelled) return;
-        setData(dashRes.data.data as DashboardPayload);
-        const u = dutyRes.data.data?.dutyUser as { name?: string; phone?: string } | undefined;
-        setDutyName(u?.name ? `${u.name} (${u.phone})` : null);
-      } catch (err) {
-        if (!cancelled) toast.error(getApiErrorMessage(err, "Failed to load dashboard"));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const loadDashboard = useCallback(async () => {
+    if (!me?.groupId) {
+      setData(null);
+      setDutyName(null);
+      setLoading(false);
+      return;
     }
+    if (!isValidPeriod) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [dashRes, dutyRes] = await Promise.all([
+        api.get("/dashboard", { params: { year, month } }),
+        api.get("/costs/duty/reminder")
+      ]);
+      setData(dashRes.data.data as DashboardPayload);
+      const u = dutyRes.data.data?.dutyUser as { name?: string; phone?: string } | undefined;
+      setDutyName(u?.name ? `${u.name} (${u.phone})` : null);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Failed to load dashboard"));
+    } finally {
+      setLoading(false);
+    }
+  }, [isValidPeriod, me?.groupId, month, year]);
 
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [me?.groupId, year, month]);
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
   const balances: BalanceRow[] = data?.balances ?? [];
   const chartData = balances.map((b) => ({
@@ -115,36 +117,40 @@ export function DashboardPage() {
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div>
-            <label className="label">Year</label>
-            <input className="input mt-1 w-28" type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
+            <label className="label" htmlFor="dashYear">
+              Year
+            </label>
+            <input
+              id="dashYear"
+              className="input mt-1 w-28"
+              type="number"
+              min={1970}
+              max={2100}
+              value={year}
+              onChange={(e) => {
+                const next = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(next)) setYear(next);
+              }}
+            />
           </div>
           <div>
-            <label className="label">Month</label>
-            <input className="input mt-1 w-24" type="number" min={1} max={12} value={month} onChange={(e) => setMonth(Number(e.target.value))} />
+            <label className="label" htmlFor="dashMonth">
+              Month
+            </label>
+            <input
+              id="dashMonth"
+              className="input mt-1 w-24"
+              type="number"
+              min={1}
+              max={12}
+              value={month}
+              onChange={(e) => {
+                const next = Number.parseInt(e.target.value, 10);
+                if (Number.isFinite(next)) setMonth(Math.min(12, Math.max(1, next)));
+              }}
+            />
           </div>
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={() => {
-              void (async () => {
-                if (!me?.groupId) return;
-                setLoading(true);
-                try {
-                  const [dashRes, dutyRes] = await Promise.all([
-                    api.get("/dashboard", { params: { year, month } }),
-                    api.get("/costs/duty/reminder")
-                  ]);
-                  setData(dashRes.data.data as DashboardPayload);
-                  const u = dutyRes.data.data?.dutyUser as { name?: string; phone?: string } | undefined;
-                  setDutyName(u?.name ? `${u.name} (${u.phone})` : null);
-                } catch (err) {
-                  toast.error(getApiErrorMessage(err, "Failed to load dashboard"));
-                } finally {
-                  setLoading(false);
-                }
-              })();
-            }}
-          >
+          <button type="button" className="btn-ghost" onClick={() => void loadDashboard()} disabled={loading}>
             Refresh
           </button>
         </div>
