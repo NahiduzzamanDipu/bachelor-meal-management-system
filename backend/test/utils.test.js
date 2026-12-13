@@ -9,6 +9,9 @@ import {
 } from "../src/utils/dates.js";
 import { ApiError } from "../src/utils/apiError.js";
 
+import { toCsv } from "../src/utils/csv.js";
+import { round2 } from "../src/utils/calc.js";
+
 describe("dates utils", () => {
   it("normalizes valid dates to UTC start of day", () => {
     const d = startOfDayUtc("2026-04-18T17:45:12.123Z");
@@ -51,5 +54,35 @@ describe("dates utils", () => {
     assert.equal(parseYearMonth({ year: "2026.5", month: "5" }), null);
     assert.equal(parseYearMonth({ year: "1800", month: "5" }), null);
     assert.equal(parseYearMonth(null), null);
+  });
+});
+
+describe("csv and calc utils", () => {
+  it("escapes commas, quotes, CRLF, and neutralizes formula injection in strings", () => {
+    const out = toCsv({
+      headers: ["Name", "Amount", "Note"],
+      rows: [
+        ['Alice, "Admin"', -12.5, "=SUM(A1:A2)"],
+        ["+cmd", 0, "line1\r\nline2"],
+        [null, undefined, "@user"]
+      ]
+    });
+
+    assert.equal(
+      out,
+      [
+        "Name,Amount,Note",
+        '"Alice, ""Admin""",-12.5,\'=SUM(A1:A2)',
+        '\'+cmd,0,"line1\r\nline2"',
+        ",,'@user",
+        ""
+      ].join("\n")
+    );
+  });
+
+  it("rounds numbers cleanly to 2 decimal places", () => {
+    assert.equal(round2(1.005), 1.01);
+    assert.equal(round2(42.1234), 42.12);
+    assert.equal(round2("19.999"), 20);
   });
 });
