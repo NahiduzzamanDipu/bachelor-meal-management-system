@@ -9,10 +9,18 @@ export function getJson<T>(key: string): T | null {
 }
 
 export function setJson(key: string, value: unknown) {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota or privacy-mode errors
+  }
 }
 
 export function removeKey(key: string) {
-  localStorage.removeItem(key);
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage access errors
+  }
 }
 
