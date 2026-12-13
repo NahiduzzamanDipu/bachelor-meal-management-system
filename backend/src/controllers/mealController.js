@@ -14,46 +14,50 @@ async function requireMealManager(userId, groupId) {
   }
 }
 
+const mealCountSchema = z.number().finite().min(0).optional();
+
 export const upsertMealSchema = z.object({
   body: z.object({
-    date: z.string().min(8),
-    breakfast: z.number().min(0).optional(),
-    lunch: z.number().min(0).optional(),
-    dinner: z.number().min(0).optional(),
-    total: z.number().min(0).optional()
+    date: z.string().trim().min(8),
+    breakfast: mealCountSchema,
+    lunch: mealCountSchema,
+    dinner: mealCountSchema,
+    total: mealCountSchema
   })
 });
 
 export const upsertMealForUserSchema = z.object({
   body: z.object({
-    userId: z.string().min(10),
-    date: z.string().min(8),
-    breakfast: z.number().min(0).optional(),
-    lunch: z.number().min(0).optional(),
-    dinner: z.number().min(0).optional(),
-    total: z.number().min(0).optional()
+    userId: z.string().trim().min(10),
+    date: z.string().trim().min(8),
+    breakfast: mealCountSchema,
+    lunch: mealCountSchema,
+    dinner: mealCountSchema,
+    total: mealCountSchema
   })
 });
 
-export async function upsertMyMeal(req, res) {
-  if (!req.user.groupId) throw new ApiError("Not in a group", StatusCodes.CONFLICT);
-  const groupId = req.user.groupId;
-  const userId = req.user._id;
+async function upsertMealEntry({ groupId, userId, body }) {
+  const date = startOfDayUtc(body.date);
+  const breakfast = Number(body.breakfast ?? 0);
+  const lunch = Number(body.lunch ?? 0);
+  const dinner = Number(body.dinner ?? 0);
+  const total = body.total !== undefined ? Number(body.total) : breakfast + lunch + dinner;
 
-  const d = startOfDayUtc(req.body.date);
-  const breakfast = Number(req.body.breakfast ?? 0);
-  const lunch = Number(req.body.lunch ?? 0);
-  const dinner = Number(req.body.dinner ?? 0);
-
-  const total =
-    req.body.total !== undefined ? Number(req.body.total) : breakfast + lunch + dinner;
-
-  const meal = await Meal.findOneAndUpdate(
-    { groupId, userId, date: d },
-    { $set: { date: d, breakfast, lunch, dinner, total } },
+  return Meal.findOneAndUpdate(
+    { groupId, userId, date },
+    { $set: { date, breakfast, lunch, dinner, total } },
     { upsert: true, new: true, runValidators: true }
   );
+}
 
+export async function upsertMyMeal(req, res) {
+  if (!req.user.groupId) throw new ApiError("Not in a group", StatusCodes.CONFLICT);
+  const meal = await upsertMealEntry({
+    groupId: req.user.groupId,
+    userId: req.user._id,
+    body: req.body
+  });
   return res.status(StatusCodes.CREATED).json({ success: true, data: meal });
 }
 
@@ -62,29 +66,26 @@ export async function upsertMealForUser(req, res) {
   const groupId = req.user.groupId;
   await requireMealManager(req.user._id, groupId);
 
-  const targetUserId = req.body.userId;
+  const targetUserId = req.body.userId.trim();
   const membership = await Membership.findOne({ groupId, userId: targetUserId });
   if (!membership) throw new ApiError("Target user is not in your group", StatusCodes.NOT_FOUND);
 
-  const d = startOfDayUtc(req.body.date);
-  const breakfast = Number(req.body.breakfast ?? 0);
-  const lunch = Number(req.body.lunch ?? 0);
-  const dinner = Number(req.body.dinner ?? 0);
-  const total = req.body.total !== undefined ? Number(req.body.total) : breakfast + lunch + dinner;
-
-  const meal = await Meal.findOneAndUpdate(
-    { groupId, userId: targetUserId, date: d },
-    { $set: { date: d, breakfast, lunch, dinner, total } },
-    { upsert: true, new: true, runValidators: true }
-  );
-
+  const meal = await upsertMealEntry({
+    groupId,
+    userId: targetUserId,
+    body: req.body
+  });
   return res.status(StatusCodes.CREATED).json({ success: true, data: meal });
 }
 
 export async function listDailyMeals(req, res) {
   if (!req.user.groupId) throw new ApiError("Not in a group", StatusCodes.CONFLICT);
   const groupId = req.user.groupId;
-  const date = startOfDayUtc(req.query.date ?? new Date().toISOString());
+  const rawDate =
+    typeof req.query.date === "string" && req.query.date.trim()
+      ? req.query.date.trim()
+      : new Date().toISOString();
+  const date = startOfDayUtc(rawDate);
 
   const meals = await Meal.find({ groupId, date }).populate("userId", "name phone");
   return res.json({ success: true, data: meals });
@@ -133,16 +134,20 @@ export const deleteMealSchema = z.object({
 });
 
 export async function deleteMyMeal(req, res) {
+  if (!req.user.groupId) throw new ApiError("Not in a group", StatusCodes.CONFLICT);
   const meal = await Meal.findById(req.params.mealId);
   if (!meal) throw new ApiError("Meal not found", StatusCodes.NOT_FOUND);
+  if (String(meal.groupId) !== String(req.user.groupId)) {
+    throw new ApiError("Wrong group", StatusCodes.FORBIDDEN);
+  }
 
   const isOwner = String(meal.userId) === String(req.user._id);
-  const isManager = req.user.groupId ? (await Group.findById(req.user.groupId).select("mealManagerId").lean()) : null;
-  const managerOk = isManager && String(isManager.mealManagerId) === String(req.user._id);
-
-  if (!isOwner && !managerOk) throw new ApiError("You can only delete your own meal", StatusCodes.FORBIDDEN);
-  if (req.user.groupId && String(meal.groupId) !== String(req.user.groupId)) {
-    throw new ApiError("Wrong group", StatusCodes.FORBIDDEN);
+  if (!isOwner) {
+    const group = await Group.findById(req.user.groupId).select("mealManagerId").lean();
+    const isManager = group && String(group.mealManagerId) === String(req.user._id);
+    if (!isManager) {
+      throw new ApiError("You can only delete your own meal", StatusCodes.FORBIDDEN);
+    }
   }
 
   await Meal.deleteOne({ _id: meal._id });
