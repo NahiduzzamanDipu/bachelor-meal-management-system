@@ -4,27 +4,32 @@ import { z } from "zod";
 import { User } from "../models/User.js";
 import { ApiError } from "../utils/apiError.js";
 import { signAccessToken } from "../utils/jwt.js";
+import { serializeUser } from "../utils/serializeUser.js";
 
 export const registerSchema = z.object({
   body: z.object({
-    name: z.string().min(2).max(80),
-    email: z.string().email(),
-    phone: z.string().min(6).max(30),
+    name: z.string().trim().min(2).max(80),
+    email: z.string().trim().email(),
+    phone: z.string().trim().min(6).max(30),
     password: z.string().min(6).max(100)
   })
 });
 
 export async function register(req, res) {
-  const { name, email, phone, password } = req.body;
+  const name = req.body.name.trim();
+  const email = req.body.email.trim().toLowerCase();
+  const phone = req.body.phone.trim();
+  const { password } = req.body;
+
   const exists = await User.findOne({
-    $or: [{ email: email.toLowerCase() }, { phone }]
+    $or: [{ email }, { phone }]
   });
   if (exists) throw new ApiError("Email or phone already in use", StatusCodes.CONFLICT);
 
   const passwordHash = await bcrypt.hash(password, 10);
   const user = await User.create({
     name,
-    email: email.toLowerCase(),
+    email,
     phone,
     passwordHash
   });
@@ -34,26 +39,21 @@ export async function register(req, res) {
     success: true,
     data: {
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        groupId: user.groupId
-      }
+      user: serializeUser(user)
     }
   });
 }
 
 export const loginSchema = z.object({
   body: z.object({
-    identifier: z.string().min(3),
+    identifier: z.string().trim().min(3),
     password: z.string().min(1)
   })
 });
 
 export async function login(req, res) {
-  const { identifier, password } = req.body;
+  const identifier = req.body.identifier.trim();
+  const { password } = req.body;
   const identifierLower = identifier.toLowerCase();
   const user = await User.findOne({
     $or: [{ email: identifierLower }, { phone: identifier }]
@@ -68,13 +68,7 @@ export async function login(req, res) {
     success: true,
     data: {
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        groupId: user.groupId
-      }
+      user: serializeUser(user)
     }
   });
 }
