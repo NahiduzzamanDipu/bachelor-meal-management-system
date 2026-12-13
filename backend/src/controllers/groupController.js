@@ -7,6 +7,11 @@ import { GroupInvite } from "../models/GroupInvite.js";
 import { DutyAssignment } from "../models/DutyAssignment.js";
 import { ApiError } from "../utils/apiError.js";
 import { addDaysUtc, startOfDayUtc } from "../utils/dates.js";
+import { parsePagination } from "../utils/pagination.js";
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 async function requireGroupRole({ userId, groupId, roles }) {
   const membership = await Membership.findOne({ userId, groupId });
@@ -19,8 +24,8 @@ async function requireGroupRole({ userId, groupId, roles }) {
 
 export const createGroupSchema = z.object({
   body: z.object({
-    name: z.string().min(2).max(120),
-    currency: z.string().min(1).max(10).optional()
+    name: z.string().trim().min(2).max(120),
+    currency: z.string().trim().min(1).max(10).optional()
   })
 });
 
@@ -29,8 +34,8 @@ export async function createGroup(req, res) {
 
   // Transactions require a replica set; keep this flow compatible with standalone MongoDB.
   const group = await Group.create({
-    name: req.body.name,
-    currency: req.body.currency ?? "BDT",
+    name: req.body.name.trim(),
+    currency: (req.body.currency ?? "BDT").trim(),
     createdBy: req.user._id,
     mealManagerId: req.user._id,
     dutyOrder: [req.user._id],
@@ -84,9 +89,7 @@ export async function listMembers(req, res) {
   const groupId = req.user.groupId;
 
   const q = String(req.query.q ?? "").trim();
-  const page = Math.max(1, Number(req.query.page ?? 1));
-  const limit = Math.min(50, Math.max(5, Number(req.query.limit ?? 10)));
-  const skip = (page - 1) * limit;
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 10, minLimit: 5, maxLimit: 50 });
 
   const membershipFilter = { groupId };
   const memberships = await Membership.find(membershipFilter).lean();
@@ -96,10 +99,11 @@ export async function listMembers(req, res) {
     _id: { $in: userIds }
   };
   if (q) {
+    const pattern = escapeRegex(q);
     userFilter.$or = [
-      { name: { $regex: q, $options: "i" } },
-      { email: { $regex: q, $options: "i" } },
-      { phone: { $regex: q, $options: "i" } }
+      { name: { $regex: pattern, $options: "i" } },
+      { email: { $regex: pattern, $options: "i" } },
+      { phone: { $regex: pattern, $options: "i" } }
     ];
   }
 
@@ -121,14 +125,14 @@ export async function listMembers(req, res) {
       page,
       limit,
       total,
-      totalPages: Math.ceil(total / limit)
+      totalPages: Math.max(1, Math.ceil(total / limit))
     }
   });
 }
 
 export const inviteMemberSchema = z.object({
   body: z.object({
-    phone: z.string().min(6).max(30)
+    phone: z.string().trim().min(6).max(30)
   })
 });
 
@@ -204,6 +208,7 @@ export async function removeMember(req, res) {
   if (!membership) throw new ApiError("User is not a member", StatusCodes.NOT_FOUND);
 
   const group = await Group.findById(groupId);
+  if (!group) throw new ApiError("Group not found", StatusCodes.NOT_FOUND);
   if (String(group.mealManagerId) === String(userId)) {
     throw new ApiError("Change Meal Manager before removing", StatusCodes.BAD_REQUEST);
   }
@@ -212,6 +217,10 @@ export async function removeMember(req, res) {
   await Membership.deleteOne({ groupId, userId });
   await User.findByIdAndUpdate(userId, { groupId: null });
   await Group.findByIdAndUpdate(groupId, { $pull: { dutyOrder: userId } });
+  await DutyAssignment.updateMany(
+    { groupId, userId, endDate: null },
+    { $set: { endDate: startOfDayUtc(new Date()) } }
+  );
 
   return res.json({ success: true, message: "Member removed" });
 }
