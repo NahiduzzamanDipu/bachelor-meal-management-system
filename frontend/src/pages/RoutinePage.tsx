@@ -25,6 +25,7 @@ type Member = {
 
 function fmt(d: string | Date) {
   const dt = typeof d === "string" ? new Date(d) : d;
+  if (Number.isNaN(dt.getTime())) return "—";
   const dd = String(dt.getUTCDate()).padStart(2, "0");
   const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
   const yyyy = dt.getUTCFullYear();
@@ -47,7 +48,11 @@ export function RoutinePage() {
   const [savingDuty, setSavingDuty] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!me?.groupId) return;
+    if (!me?.groupId) {
+      setDuty(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await api.get("/groups/duty");
@@ -61,7 +66,12 @@ export function RoutinePage() {
   }, [me?.groupId]);
 
   const refreshMembers = useCallback(async () => {
-    if (!me?.groupId) return;
+    if (!me?.groupId) {
+      setMembers([]);
+      setMyRole(null);
+      setMembersLoading(false);
+      return;
+    }
     setMembersLoading(true);
     try {
       const res = await api.get("/groups/members", { params: { page: 1, limit: 100, q: "" } });
@@ -170,7 +180,7 @@ export function RoutinePage() {
         <div className="mt-3 space-y-2">
           {(duty?.routine ?? []).map((r) => (
             <div key={r._id} className="flex items-baseline justify-between gap-3 border-b border-slate-100 py-2 dark:border-slate-900">
-              <div className="font-semibold text-slate-900 dark:text-slate-50">{r.user.name}</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-50">{r.user?.name ?? "Unknown member"}</div>
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 {fmt(r.startDate)} to {r.endDate ? fmt(r.endDate) : "Present"}
               </div>
